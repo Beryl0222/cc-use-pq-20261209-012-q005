@@ -15,6 +15,7 @@ import {printable} from "./office/print.js";
 import {sheet,reviewSheet,sealSheet,verifySheet,boardingWindow} from "./office/runSheet.js";
 
 import {claims,disputes,sealDisputes,verifyDisputes} from "./office/disputes.js";
+import {reliefRequest,reliefReport,sealRelief,verifyRelief,passageView,passageDocument} from "./office/relief.js";
 
 const journey=["--from","--to","--after","--until","--size","--chairs","--limit"];
 const display=["--title","--party"];
@@ -26,7 +27,11 @@ const commands:Record<string,string[]>={
   station:["--id",...hours],crowd:hours,transfers:["--stop"],accounts:[],pending:["--at"],
   receipts:["--after","--limit","--source"],locate:["--from","--to"],evidence:["--request"],
   reconcile:["--request"],check:["--request"],compare:["--other","--id"],
-  manifest:display,publish:[...display,"--output"],verify:["--report"]
+  manifest:display,publish:[...display,"--output"],verify:["--report"],
+  passages:["--request"],passes:["--request"],materials:["--request"],
+  relief:["--request"],reroute:["--request"],change:["--request"],guidance:["--request"],
+  "seal-relief":["--request","--output"],"verify-relief":["--request","--report"],
+  "seal-change":["--request","--output"],"verify-change":["--request","--report"]
 };
 
 const help=[
@@ -62,7 +67,11 @@ const help=[
   "compare --other 另一次运营资料 --id 票号",
   "manifest --title 标题 [--party 团体]",
   "publish --title 标题 [--party 团体] --output 凭单.json",
-  "verify --report 凭单.json"
+  "verify --report 凭单.json",
+  "passages --request 临时通行材料.json 查看各切分封闭/解除/单向/无障碍合并状态（别名 passes/materials）",
+  "relief --request 复核单.json 按已实乘段与有效材料出具联程改签指引（别名 reroute/change/guidance）",
+  "seal-relief --request 复核单.json --output 改签复核回执.json 签发带依据摘要的改签回执（别名 seal-change）",
+  "verify-relief --request 复核单.json --report 改签复核回执.json 复算改签回执（别名 verify-change）"
 ].join("\n");
 
 class Options {
@@ -157,6 +166,27 @@ async function main(command:string,raw:string[]){
       const result=publish(source,options.selected());
       await durable(options.get("--output"),JSON.stringify(result,null,2)+"\n");
       return {signature:result.signature,tickets:result.counts.issued};
+    }
+    case "passages":
+    case "passes":
+    case "materials":
+      return passageView(source,passageDocument(await readJson(options.get("--request"),131072)));
+    case "relief":
+    case "reroute":
+    case "change":
+    case "guidance":
+      return reliefReport(source,reliefRequest(await readJson(options.get("--request"),131072)));
+    case "seal-relief":
+    case "seal-change":{
+      const request=reliefRequest(await readJson(options.get("--request"),131072));
+      const result=sealRelief(source,request);
+      await durable(options.get("--output"),JSON.stringify(result,null,2)+"\n");
+      return {signature:result.signature,cases:result.report.counts.tickets,changes:result.report.counts.change};
+    }
+    case "verify-relief":
+    case "verify-change":{
+      const request=reliefRequest(await readJson(options.get("--request"),131072));
+      return verifyRelief(source,request,await readJson(options.get("--report"),8*1024*1024));
     }
     default:throw new ManifestError("command",0,"无法执行该命令");
   }

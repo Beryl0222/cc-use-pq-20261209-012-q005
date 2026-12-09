@@ -1,6 +1,7 @@
 import {type Batch,type Event} from "../stream/bundle.js";
 import {check,type Point} from "../stream/table.js";
 import {type Timetable} from "../network/timetable.js";
+import {PassageBook} from "../network/passages.js";
 import {Tickets} from "./tickets.js";
 
 export interface Receipt {
@@ -20,12 +21,14 @@ export class Workbench {
   private readonly sequences=new Map<string,number>();
   private readonly evidence=new Map<number,Point>();
   private current:Tickets;
+  private currentPassages=new PassageBook();
 
   constructor(readonly schedule:Timetable){
     this.current=new Tickets(schedule);
   }
 
   get tickets(){return this.current;}
+  get passages(){return this.currentPassages;}
 
   submit(batch:Batch){
     const {id,source,sequence,records,begin,end}=batch;
@@ -41,14 +44,19 @@ export class Workbench {
     }
     check(sequence===(this.sequences.get(source)??0)+1,"bundle_sequence",begin.from,"此来源的运营包序号不连续");
     const next=new Tickets(this.schedule,this.current);
+    const nextPassages=this.currentPassages.clone();
     for(const event of records){
       switch(event.kind){
         case "issue": next.issue(event,origin);break;
         case "board": next.board(event,origin);break;
         case "cancel": next.cancel(event,origin);break;
+        case "pass": nextPassages.add(event.material,event.point);break;
+        case "change": next.applyReroute(event,nextPassages.board(),id=>nextPassages.pointOf(id));break;
+        case "note": break;
       }
     }
     this.current=next;
+    this.currentPassages=nextPassages;
     this.sequences.set(source,sequence);
     this.originals.set(identity,{payload:batch.payload,first:begin});
     this.receipts.push(kind);

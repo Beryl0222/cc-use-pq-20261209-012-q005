@@ -1,6 +1,7 @@
 import {createHash,type Hash} from "node:crypto";
 import {type Point,type Row,cells,digest,check} from "./table.js";
 import {code,digits,flag,name,sha} from "./values.js";
+import {materialCells,type PassageMaterial} from "../network/passages.js";
 
 const latest=7*24*60;
 type Origin={point:Point};
@@ -38,7 +39,22 @@ export interface Audit extends Origin {
   description:string;
 }
 
-export type Event=Issue|Swipe|Cancel|Audit;
+export interface PassNotice extends Origin {
+  kind:"pass";
+  material:PassageMaterial;
+}
+
+export interface ChangeDecision extends Origin {
+  kind:"change";
+  ticket:string;
+  at:number;
+  trip:string;
+  from:string;
+  to:string;
+  basis:string[];
+}
+
+export type Event=Issue|Swipe|Cancel|Audit|PassNotice|ChangeDecision;
 
 export interface Batch {
   id:string;
@@ -75,6 +91,17 @@ export function decode(row:Row):Event{
   if(kind==="cancel"){
     equalSize(row,4);
     return {kind,ticket:code(v[0],at),at:digits(v[1],0,latest,at),reason:name(v[2],at),point};
+  }
+  if(kind==="pass"){
+    equalSize(row,11);
+    return {kind,material:materialCells(v,at),point};
+  }
+  if(kind==="change"){
+    equalSize(row,7);
+    const basis=v[5]===""?[]:v[5].split(",").map(item=>code(item,at));
+    check(new Set(basis).size===basis.length,"change_basis",at,"变更依据材料编号重复");
+    return {kind,ticket:code(v[0],at),at:digits(v[1],0,latest,at),trip:code(v[2],at),
+      from:code(v[3],at),to:code(v[4],at),basis,point};
   }
   check(kind==="note","event",at,"未知的接驳资料种类");
   equalSize(row,2);
